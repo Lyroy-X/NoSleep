@@ -1,5 +1,15 @@
 # NoSleep changes
 
+## [4.3.0]
+
+- Add a local library of multiline message templates, a configurable panel shortcut, and independent direct-insert and picker shortcuts per template. Keep pre-existing favorite keys.
+- Deliver global hotkeys through the macOS event dispatcher and run the assigned action on release.
+- Insert plain text into the original confirmed editable field without a send command. Keep explicit copy available when the field or macOS authorization is unavailable.
+- Add a visible templates button to the main window, distinguish the panel shortcut from favorites, and show separate macOS permission errors. Button and Return insertion wait briefly for the original field to regain focus.
+- Add an Accessibility helper that opens System Settings and lets the user drag the currently running NoSleep bundle into the list.
+- Hide the permission buttons when insertion is authorized. Support opening and closing the panel by pressing and releasing a modifier chord such as Option–Command. Place the panel near the focused editor and wrap the complete, scrollable preview.
+- Minor release for a compatible new capability. Build 27 supersedes local build 26 and exceeds 4.2.0/build 23 on main. Granting Accessibility and trying real external editors is manual acceptance, along with real power, first administrative setup, shutdown/restart, physical lid closure and downloaded-app Gatekeeper.
+
 ## [4.2.0]
 
 - Add a separate closed-lid sleep switch to the window and both menus. Display and idle protection continue to work when it is off.

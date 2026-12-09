@@ -631,6 +631,8 @@ func backgroundTest() throws {
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate {
     static let lidTitle = "Не усыплять Mac с закрытой крышкой"
+    var openTemplatesAction: (() -> Void)?
+    var templateSettingsAction: (() -> Void)?
     let engine = GuardEngine(MacPower())
     var current = LiveState(systemWanted: false, systemActual: false, displayWanted: false, displayActual: false, error: nil)
     var item: NSStatusItem!
@@ -671,11 +673,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
     var lastUIData = Data()
     var allButton: NSButton!
     var exportButton: NSButton!
+    var templatesButton: NSButton!
     var exporting = false
     private var handlingTermination = false
     private var quitScheduled = false
     private var quitInProgress = false
     static let exportToolbar = NSToolbarItem.Identifier("NoSleep.Export")
+    static let templatesToolbar = NSToolbarItem.Identifier("NoSleep.Templates")
 
     func writeUI() {
         let state: [String: Any] = ["windowVisible": window.isVisible, "windowTitle": window.title,
@@ -760,6 +764,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         exportButton.toolTip = "Сохранить диагностику без паролей"
         exportButton.setAccessibilityLabel("Сохранить диагностику NoSleep")
         exportButton.heightAnchor.constraint(equalToConstant: 28).isActive = true; exportButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 82).isActive = true
+        templatesButton = NSButton(title: "Шаблоны…", target: self, action: #selector(openTemplateSettings))
+        templatesButton.bezelStyle = .rounded
+        templatesButton.setAccessibilityLabel("Настройки шаблонов")
+        templatesButton.toolTip = "Редактировать шаблоны и хоткей открытия панели"
+        templatesButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        templatesButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
         let toolbar = NSToolbar(identifier: "NoSleep.Toolbar"); toolbar.delegate = self
         toolbar.displayMode = .iconOnly; toolbar.allowsUserCustomization = false
         window.toolbar = toolbar; window.toolbarStyle = .unifiedCompact
@@ -842,12 +852,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         body.addArrangedSubview(uiLabel("Отчёт… · до 200 МБ · 7 дней · без паролей", size: 11, secondary: true))
         for view in body.arrangedSubviews { view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true }
     }
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.exportToolbar] }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.templatesToolbar, Self.exportToolbar] }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let item = NSToolbarItem(itemIdentifier: identifier)
         if identifier == Self.exportToolbar {
             item.view = exportButton; item.label = "Диагностика"
+        } else if identifier == Self.templatesToolbar {
+            item.view = templatesButton; item.label = "Шаблоны"
         } else { return nil }
         return item
     }
@@ -860,10 +872,15 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolba
         let lockMenu = NSMenuItem(title: "Не блокировать автоматически", action: #selector(toggleLock), keyEquivalent: ""); lockMenu.tag = 4; menu.addItem(lockMenu)
         let allMenu = NSMenuItem(title: "Выключить всё", action: #selector(toggleAll), keyEquivalent: ""); allMenu.tag = 5; menu.addItem(allMenu)
         menu.addItem(NSMenuItem(title: "Сохранить диагностику…", action: #selector(exportDiagnostics), keyEquivalent: "")); menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Шаблоны…", action: #selector(openTemplates), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Настройки шаблонов…", action: #selector(openTemplateSettings), keyEquivalent: ""))
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Выйти", action: #selector(quitApp), keyEquivalent: "q"))
         for entry in menu.items { entry.target = self }
         return menu
     }
+    @objc func openTemplates() { openTemplatesAction?() }
+    @objc func openTemplateSettings() { templateSettingsAction?() }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.mainMenu = applicationMenu(target: self)
         NSApplication.shared.windowsMenu = NSApplication.shared.mainMenu?.items.first(where: { $0.title == "Окно" })?.submenu
@@ -1377,7 +1394,11 @@ do {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let delegate = MenuApp()
+        let templates = MessageTemplateController(file: delegate.dataDir.appendingPathComponent("MessageTemplates/library.json"))
+        delegate.openTemplatesAction = templates.showPicker
+        delegate.templateSettingsAction = templates.showSettings
         app.delegate = delegate
+        templates.start()
         app.run()
     }
 } catch {

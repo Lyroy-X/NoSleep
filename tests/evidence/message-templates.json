@@ -1,0 +1,21 @@
+[
+  {
+    "behavior": "Native template settings, global and modifier chords, and an anchored toggleable picker preserve full text and require permission and the original field for insertion",
+    "mode": "new-capability",
+    "productionPaths": [
+      "Sources/ApplicationMenu.swift",
+      "Sources/MessageTemplateController.swift",
+      "Sources/MessageTemplateSystem.swift",
+      "Sources/MessageTemplateWindows.swift",
+      "Sources/MessageTemplates.swift",
+      "Sources/NoSleep.swift",
+      "scripts/test.sh"
+    ],
+    "tests": [
+      "Sources/MessageTemplateTests.swift",
+      "tests/message_templates_acceptance.py",
+      "tests/safety_contract.py",
+      "tests/ui_harness/Entry.swift"
+    ]
+  }
+]

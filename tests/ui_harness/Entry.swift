@@ -107,6 +107,21 @@ private func lidSleepAcceptance(_ owner: MenuApp, app: NSApplication) throws {
         owner.item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         owner.item.menu = owner.statusMenu()
         app.mainMenu = applicationMenu(target: owner)
+        var pickerCalls = 0
+        var settingsCalls = 0
+        owner.openTemplatesAction = { pickerCalls += 1 }
+        owner.templateSettingsAction = { settingsCalls += 1 }
+        let templateEntry = owner.item.menu?.items.first { $0.action == #selector(MenuApp.openTemplates) }
+        let templateSettings = app.mainMenu?.items.first?.submenu?.items.first { $0.action == #selector(MenuApp.openTemplateSettings) }
+        require(templateEntry.map { app.sendAction($0.action!, to: $0.target, from: $0) } == true && pickerCalls == 1,
+                "status menu opens the template picker")
+        require(templateSettings.map { app.sendAction($0.action!, to: $0.target, from: $0) } == true && settingsCalls == 1,
+                "application menu opens template settings")
+        require(owner.window.toolbar?.items.contains(where: {
+            $0.itemIdentifier == MenuApp.templatesToolbar && $0.view === owner.templatesButton
+        }) == true, "main window toolbar contains the visible template settings button")
+        owner.templatesButton.performClick(nil)
+        require(settingsCalls == 2, "main window template button opens the same settings")
         owner.permissionReady = true
         owner.engine.fixtureActionsAllowed = true
         owner.diagnostics.fixturePowerActionsAllowed = true

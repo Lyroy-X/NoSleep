@@ -4,6 +4,9 @@ func applicationMenu(target: NSObject? = nil) -> NSMenu {
     let root = NSMenu()
     let app = NSMenuItem(); app.submenu = NSMenu(title: "NoSleep")
     app.submenu?.addItem(NSMenuItem(title: "О NoSleep", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
+    let settings = NSMenuItem(title: "Настройки шаблонов…", action: #selector(MenuApp.openTemplateSettings), keyEquivalent: ",")
+    settings.target = target
+    app.submenu?.addItem(settings)
     app.submenu?.addItem(.separator())
     app.submenu?.addItem(NSMenuItem(title: "Скрыть NoSleep", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
     let hideOthers = NSMenuItem(title: "Скрыть остальные", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h"); hideOthers.keyEquivalentModifierMask = [.command, .option]
