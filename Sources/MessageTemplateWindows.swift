@@ -319,9 +319,13 @@ final class MessageTemplateSettings: NSWindow, NSTableViewDataSource, NSTableVie
     var isRecordingShortcut: Bool { recording != nil }
     private var templates: [MessageTemplate] = []
     private var original = MessageTemplate()
+    private static let templateIDType = NSPasteboard.PasteboardType("app.nosleep.template-id")
+    private(set) lazy var moveUpButton = NSButton(title: "Выше", target: self, action: #selector(moveSelectedTemplateUp))
+    private(set) lazy var moveDownButton = NSButton(title: "Ниже", target: self, action: #selector(moveSelectedTemplateDown))
     private lazy var deleteButton = NSButton(title: "Удалить…", target: self, action: #selector(deleteTemplate))
     var onSave: ((MessageTemplate) throws -> MessageTemplateCatalog)?
     var onDelete: ((UUID) throws -> MessageTemplateCatalog)?
+    var onMove: ((UUID, UUID?) throws -> MessageTemplateCatalog?)?
     var onShortcut: ((TemplateShortcut?) throws -> Void)?
     var onPermission: (() -> Void)?
     var onAccessibilityGranted: (() -> Void)?
@@ -340,10 +344,18 @@ final class MessageTemplateSettings: NSWindow, NSTableViewDataSource, NSTableVie
         table.dataSource = self
         table.delegate = self
         let list = templateList(table, label: "Библиотека шаблонов")
+        table.registerForDraggedTypes([Self.templateIDType])
+        table.setDraggingSourceOperationMask(.move, forLocal: true)
+        table.setDraggingSourceOperationMask([], forLocal: false)
+        table.toolTip = "Перетащите шаблон, чтобы изменить порядок в панели вставки."
         list.widthAnchor.constraint(greaterThanOrEqualToConstant: 188).isActive = true
         list.heightAnchor.constraint(equalToConstant: 260).isActive = true
         let add = NSButton(title: "Новый шаблон", target: self, action: #selector(addTemplate))
-        let left = templateStack([list, add])
+        moveUpButton.setAccessibilityLabel("Переместить шаблон выше")
+        moveDownButton.setAccessibilityLabel("Переместить шаблон ниже")
+        let orderButtons = templateStack([moveUpButton, moveDownButton], axis: .horizontal)
+        orderButtons.distribution = .fillEqually
+        let left = templateStack([list, orderButtons, add])
 
         nameField.placeholderString = "Например, Ревью изменений"
         nameField.setAccessibilityLabel("Название шаблона")
@@ -426,6 +438,71 @@ final class MessageTemplateSettings: NSWindow, NSTableViewDataSource, NSTableVie
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
         if templates.indices.contains(table.selectedRow) { edit(templates[table.selectedRow]) }
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard templates.indices.contains(row) else { return nil }
+        let item = NSPasteboardItem()
+        item.setString(templates[row].id.uuidString, forType: Self.templateIDType)
+        return item
+    }
+
+    func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo,
+                   proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
+        var insertion = row
+        if operation == .on, templates.indices.contains(row) {
+            let point = tableView.convert(info.draggingLocation, from: nil)
+            if point.y > tableView.rect(ofRow: row).midY { insertion += 1 }
+        }
+        guard draggedTemplate(info, insertingAt: insertion) != nil else { return [] }
+        tableView.setDropRow(insertion, dropOperation: .above)
+        return .move
+    }
+
+    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo,
+                   row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+        guard dropOperation == .above, let id = draggedTemplate(info, insertingAt: row) else { return false }
+        return moveTemplate(id, to: row)
+    }
+
+    private func draggedTemplate(_ info: NSDraggingInfo, insertingAt row: Int) -> UUID? {
+        guard info.draggingSource as? NSTableView === table, (0...templates.count).contains(row),
+              let value = info.draggingPasteboard.string(forType: Self.templateIDType),
+              let id = UUID(uuidString: value), let source = templates.firstIndex(where: { $0.id == id }),
+              row != source, row != source + 1 else { return nil }
+        return id
+    }
+
+    @objc private func moveSelectedTemplateUp() {
+        let row = table.selectedRow
+        guard row > 0, templates.indices.contains(row) else { return }
+        moveTemplate(templates[row].id, to: row - 1)
+    }
+
+    @objc private func moveSelectedTemplateDown() {
+        let row = table.selectedRow
+        guard templates.indices.contains(row), row + 1 < templates.count else { return }
+        moveTemplate(templates[row].id, to: row + 2)
+    }
+
+    @discardableResult
+    private func moveTemplate(_ id: UUID, to row: Int) -> Bool {
+        endEditing(for: nil)
+        guard !dirty else {
+            feedback.stringValue = "Сохраните или сбросьте текущие правки."
+            return false
+        }
+        let destination = templates.indices.contains(row) ? templates[row].id : nil
+        do {
+            guard let updated = try onMove?(id, destination) else { return false }
+            refresh(updated, selecting: id)
+            table.scrollRowToVisible(table.selectedRow)
+            feedback.stringValue = "Порядок шаблонов сохранён."
+            return true
+        } catch {
+            showError(error)
+            return false
+        }
     }
 
     @objc func saveTemplate() {
@@ -571,7 +648,10 @@ final class MessageTemplateSettings: NSWindow, NSTableViewDataSource, NSTableVie
         directKey = template.directShortcut
         pickerKey = template.panelKey
         stopRecording()
-        deleteButton.isEnabled = templates.contains(where: { $0.id == template.id })
+        let row = templates.firstIndex(where: { $0.id == template.id })
+        deleteButton.isEnabled = row != nil
+        moveUpButton.isEnabled = row.map { $0 > 0 } ?? false
+        moveDownButton.isEnabled = row.map { $0 + 1 < templates.count } ?? false
     }
 
     private func refresh(_ catalog: MessageTemplateCatalog, selecting id: UUID?) {

@@ -273,6 +273,172 @@ private func saveTemplateWindow(_ window: NSWindow, to path: URL) throws {
     }
 }
 
+private final class TemplateRowDrag: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    let draggingSource: Any?
+    var draggingDestinationWindow: NSWindow? { nil }
+    var draggingSourceOperationMask: NSDragOperation { .move }
+    var draggingLocation: NSPoint = .zero
+    var draggedImageLocation: NSPoint { .zero }
+    var draggedImage: NSImage? { nil }
+    var draggingSequenceNumber: Int { 1 }
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+
+    init(source: NSTableView, item: NSPasteboardWriting) {
+        draggingSource = source
+        super.init()
+        templateCheck(draggingPasteboard.writeObjects([item]), "could not write the isolated row drag")
+    }
+
+    deinit { draggingPasteboard.releaseGlobally() }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions, for view: NSView?,
+                                classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
+private func messageTemplateOrderTests(root: URL) throws {
+    let folder = root.appendingPathComponent("order")
+    let file = folder.appendingPathComponent("library.json")
+    let store = MessageTemplateStore(file: file)
+    let platform = TemplateTestPlatform()
+    let field = AXUIElementCreateApplication(102)
+    platform.focus = TemplateFocus(pid: 102, window: field, element: field)
+    let key = try TemplateShortcut(event: templateKey("", UInt16(kVK_F9)))
+    let legacy = MessageTemplate(title: "Favorite", text: "shared favorite", slot: 2, directShortcut: key)
+    let alpha = MessageTemplate(title: "Alpha", text: "Different")
+    let beta = MessageTemplate(title: "Beta", text: "Another")
+    let zulu = MessageTemplate(title: "Zulu", text: "shared last\nwith a second line")
+    var catalog = MessageTemplateCatalog()
+    for template in [zulu, beta, legacy, alpha] { try catalog.save(template) }
+    try store.save(catalog)
+    let legacyData = try Data(contentsOf: file)
+    templateCheck(!String(decoding: legacyData, as: UTF8.self).contains("usesManualOrder"),
+                  "fixture did not use the legacy library shape")
+
+    var registrations: [TemplateShortcut] = []
+    let controller = MessageTemplateController(file: file, platform: platform, register: { shortcut in
+        registrations.append(shortcut)
+        return { }
+    })
+    controller.start()
+    let settings = controller.settings
+    defer { settings.close(); controller.picker.orderOut(nil) }
+    let table = settings.table
+    func checkSettings(_ name: String, row: Int, up: Bool, down: Bool) {
+        templateCheck(table.selectedRow == row && settings.nameField.stringValue == name,
+                      "settings lost the moved row or displayed the wrong template")
+        templateCheck(settings.moveUpButton.isEnabled == up && settings.moveDownButton.isEnabled == down,
+                      "move controls did not respect the list boundary")
+    }
+    let empty = MessageTemplateSettings(catalog: MessageTemplateCatalog())
+    defer { empty.close() }
+    templateCheck(!empty.moveUpButton.isEnabled && !empty.moveDownButton.isEnabled, "empty list enabled a move")
+    templateCheck(controller.catalog.matching("").map(\.id) == [legacy.id, alpha.id, beta.id, zulu.id],
+                  "legacy display order changed before moving")
+    checkSettings("Favorite", row: 0, up: false, down: true)
+    let firstItem = settings.tableView(table, pasteboardWriterForRow: 0)!
+    let firstDrag = TemplateRowDrag(source: table, item: firstItem)
+    templateCheck(settings.tableView(table, validateDrop: firstDrag, proposedRow: 1, proposedDropOperation: .above).isEmpty,
+                  "a no-op drop was offered")
+    templateCheck(!settings.tableView(table, acceptDrop: firstDrag, row: 1, dropOperation: .above),
+                  "settings accepted a no-op drop")
+    let untouched = try Data(contentsOf: file)
+    templateCheck(untouched == legacyData, "a no-op drop rewrote the catalog")
+
+    settings.moveDownButton.performClick(nil)
+    checkSettings("Favorite", row: 1, up: true, down: true)
+    let afterMove = controller.catalog
+    templateCheck(afterMove.templates == [alpha, legacy, beta, zulu], "move down did not save the displayed order")
+
+    settings.nameField.stringValue = "Draft"
+    settings.moveUpButton.performClick(nil)
+    templateCheck(controller.catalog == afterMove && settings.nameField.stringValue == "Draft" &&
+                  settings.feedback.stringValue.contains("текущие правки"), "a move lost a draft or changed the catalog")
+    settings.nameField.stringValue = legacy.title
+
+    let parked = root.appendingPathComponent("order-parked")
+    try FileManager.default.moveItem(at: folder, to: parked)
+    try Data().write(to: folder)
+    settings.moveUpButton.performClick(nil)
+    templateCheck(controller.catalog == afterMove && settings.feedback.stringValue == MessageTemplateError.saveFailed.localizedDescription,
+                  "failed persistence changed the live order or hid the error")
+    checkSettings("Favorite", row: 1, up: true, down: true)
+    try FileManager.default.removeItem(at: folder)
+    try FileManager.default.moveItem(at: parked, to: folder)
+    settings.moveUpButton.performClick(nil)
+    checkSettings("Favorite", row: 0, up: false, down: true)
+    let retried = try store.load()
+    templateCheck(retried.templates == [legacy, alpha, beta, zulu], "move retry did not persist")
+
+    let otherDrag = TemplateRowDrag(source: NSTableView(), item: settings.tableView(table, pasteboardWriterForRow: 3)!)
+    templateCheck(!settings.tableView(table, acceptDrop: otherDrag, row: 0, dropOperation: .above),
+                  "drag from another table was accepted")
+    let lastDrag = TemplateRowDrag(source: table, item: settings.tableView(table, pasteboardWriterForRow: 3)!)
+    templateCheck(!settings.tableView(table, acceptDrop: lastDrag, row: -1, dropOperation: .above) &&
+                  !settings.tableView(table, acceptDrop: lastDrag, row: 5, dropOperation: .above),
+                  "out-of-bounds destination was accepted")
+    let firstRow = table.rect(ofRow: 0)
+    lastDrag.draggingLocation = table.convert(NSPoint(x: firstRow.midX, y: firstRow.minY + 2), to: nil)
+    templateCheck(settings.tableView(table, validateDrop: lastDrag, proposedRow: 0, proposedDropOperation: .on) == .move &&
+                  settings.tableView(table, acceptDrop: lastDrag, row: 0, dropOperation: .above),
+                  "native table did not accept a move to the top")
+    checkSettings("Zulu", row: 0, up: false, down: true)
+    let favoriteItem = settings.tableView(table, pasteboardWriterForRow: 1)!
+    let favoriteDrag = TemplateRowDrag(source: table, item: favoriteItem)
+    templateCheck(settings.tableView(table, acceptDrop: favoriteDrag, row: 4, dropOperation: .above),
+                  "native table did not accept a move past the last row")
+    checkSettings("Favorite", row: 3, up: true, down: false)
+    templateCheck(controller.catalog.templates == [zulu, alpha, beta, legacy] && registrations == [key],
+                  "drag changed content or re-registered the saved shortcut")
+
+    let reopened = MessageTemplateController(file: file, platform: platform, register: { _ in {} })
+    reopened.start()
+    defer { reopened.picker.orderOut(nil) }
+    controller.showPicker()
+    templateCheck(controller.picker.results == [zulu, alpha, beta, legacy], "the existing controller opened the picker in the wrong order")
+    controller.picker.orderOut(nil)
+    reopened.showPicker()
+    let picker = reopened.picker
+    templateCheck(picker.results == [zulu, alpha, beta, legacy], "manual order did not survive reopening")
+    picker.search.stringValue = "shared"
+    picker.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+    templateCheck(picker.results == [zulu, legacy] && picker.preview.string == zulu.text,
+                  "search did not keep the manual order and first preview")
+    picker.insertSelection()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.06))
+    templateCheck(platform.pastes == 1 && platform.destination.string == zulu.text,
+                  "selecting the first reordered search result inserted the wrong message")
+    reopened.handleGlobalShortcut(key)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.06))
+    templateCheck(platform.pastes == 2 && platform.destination.string == zulu.text + legacy.text,
+                  "the moved template lost its direct shortcut")
+    reopened.showPicker()
+    templateCheck(picker.useBinding(legacy.panelKey!), "the moved template lost its favorite key")
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.06))
+    templateCheck(platform.pastes == 3 && platform.destination.string.hasSuffix(legacy.text + legacy.text),
+                  "the favorite key inserted the wrong message after moving")
+
+    settings.addTemplate()
+    settings.nameField.stringValue = "Aardvark"
+    settings.textEditor.string = "New"
+    settings.saveTemplate()
+    checkSettings("Aardvark", row: 4, up: true, down: false)
+    settings.nameField.stringValue = "Changed new title"
+    settings.saveTemplate()
+    let afterEdit = controller.catalog.matching("")
+    templateCheck(Array(afterEdit.dropLast()) == [zulu, alpha, beta, legacy] && afterEdit.last?.title == "Changed new title",
+                  "adding or editing a template resorted the manually ordered library")
+    let afterDelete = try settings.onDelete?(alpha.id)
+    templateCheck(afterDelete?.matching("").map(\.id) == [zulu.id, beta.id, legacy.id, afterEdit.last!.id],
+                  "deleting an entry disturbed the remaining order")
+    print("PASS: native row drag, move controls, storage failure and retry, reopened search and shortcut identity")
+}
+
 func messageTemplateTests(root: URL) throws {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
@@ -476,5 +642,6 @@ func messageTemplateTests(root: URL) throws {
     templateCheck(picker.isVisible, "modifier-only shortcut did not open the picker")
     controller.handleGlobalShortcut(modifiers)
     templateCheck(!picker.isVisible, "modifier-only shortcut did not close the picker")
+    try messageTemplateOrderTests(root: root)
     print("PASS: native templates, exact text, shortcut transaction, explicit copy and focus refusal")
 }

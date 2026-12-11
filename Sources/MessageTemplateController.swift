@@ -138,6 +138,13 @@ final class MessageTemplateController {
         return catalog
     }
 
+    private func move(_ id: UUID, before destination: UUID?) throws -> MessageTemplateCatalog? {
+        var next = catalog
+        guard next.move(id, before: destination) else { return nil }
+        try persist(next)
+        return catalog
+    }
+
     private func setShortcut(_ shortcut: TemplateShortcut?) throws {
         var next = catalog
         next.panelShortcut = shortcut
@@ -160,6 +167,7 @@ final class MessageTemplateController {
         let window = MessageTemplateSettings(catalog: catalog)
         window.onSave = { [unowned self] in try save($0) }
         window.onDelete = { [unowned self] in try delete($0) }
+        window.onMove = { [unowned self] in try move($0, before: $1) }
         window.onShortcut = { [unowned self] in try setShortcut($0) }
         window.onPermission = { [weak self] in
             guard let self else { return }

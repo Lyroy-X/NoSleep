@@ -1,5 +1,11 @@
 # NoSleep changes
 
+## [4.4.0]
+
+- Reorder saved templates by dragging a row in settings or using the move buttons. The picker and search results use the saved order.
+- Keep the initial order of existing libraries until the first move and preserve each template's hotkeys when it moves. New templates append to a manually ordered library.
+- Minor release for manual ordering. Build 28 follows 4.3.0 build 27. The native fixture uses isolated state and a fake insertion target. Real power, first administrative setup, shutdown/restart, physical lid closure and downloaded-app Gatekeeper still require manual acceptance.
+
 ## [4.3.0]
 
 - Add a local library of multiline message templates, a configurable panel shortcut, and independent direct-insert and picker shortcuts per template. Keep pre-existing favorite keys.

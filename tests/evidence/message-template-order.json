@@ -1,0 +1,14 @@
+[
+  {
+    "behavior": "Native template moves persist a shared settings and picker order through restart and search, preserve shortcuts and drafts, and support retry after a failed save",
+    "mode": "new-capability",
+    "productionPaths": [
+      "Sources/MessageTemplateController.swift",
+      "Sources/MessageTemplateWindows.swift",
+      "Sources/MessageTemplates.swift"
+    ],
+    "tests": [
+      "Sources/MessageTemplateTests.swift"
+    ]
+  }
+]

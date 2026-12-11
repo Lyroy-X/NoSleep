@@ -51,6 +51,7 @@ struct MessageTemplateCatalog: Codable, Equatable {
     var templates: [MessageTemplate] = []
     var shortcut: TemplateShortcut?
     private var modifierPanelShortcut: TemplateShortcut?
+    private var usesManualOrder: Bool?
 
     var panelShortcut: TemplateShortcut? {
         get { modifierPanelShortcut ?? shortcut }
@@ -67,18 +68,41 @@ struct MessageTemplateCatalog: Codable, Equatable {
         return result
     }
 
-    func matching(_ input: String) -> [MessageTemplate] {
-        let terms = input.split(whereSeparator: \.isWhitespace)
-        return templates.filter { template in
-            terms.allSatisfy {
-                template.title.localizedStandardContains(String($0)) || template.text.localizedStandardContains(String($0))
-            }
-        }.sorted { left, right in
+    private func displayOrder(_ items: [MessageTemplate]) -> [MessageTemplate] {
+        guard usesManualOrder != true else { return items }
+        return items.sorted { left, right in
             if left.slot != right.slot { return (left.slot ?? .max) < (right.slot ?? .max) }
             if (left.panelKey != nil) != (right.panelKey != nil) { return left.panelKey != nil }
             let order = left.title.localizedStandardCompare(right.title)
             return order == .orderedSame ? left.id.uuidString < right.id.uuidString : order == .orderedAscending
         }
+    }
+
+    func matching(_ input: String) -> [MessageTemplate] {
+        let terms = input.split(whereSeparator: \.isWhitespace)
+        return displayOrder(templates.filter { template in
+            terms.allSatisfy {
+                template.title.localizedStandardContains(String($0)) || template.text.localizedStandardContains(String($0))
+            }
+        })
+    }
+
+    mutating func move(_ id: UUID, before destination: UUID?) -> Bool {
+        var ordered = displayOrder(templates)
+        guard let source = ordered.firstIndex(where: { $0.id == id }) else { return false }
+        let insertion: Int
+        if let destination {
+            guard let index = ordered.firstIndex(where: { $0.id == destination }) else { return false }
+            insertion = index
+        } else {
+            insertion = ordered.count
+        }
+        guard insertion != source, insertion != source + 1 else { return false }
+        let entry = ordered.remove(at: source)
+        ordered.insert(entry, at: insertion > source ? insertion - 1 : insertion)
+        templates = ordered
+        usesManualOrder = true
+        return true
     }
 
     mutating func save(_ entry: MessageTemplate) throws {
